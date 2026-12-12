@@ -29,8 +29,11 @@ scores or fabricate data.
 
 ```json
 {"case": "/input/case.json", "task": "/input/task.md",
- "materials": ["/input/fig3.pdf"], "source_versions": {"fig3.pdf": "sha256:..."}}
+ "materials": ["/input/fig3.pdf"]}
 ```
+
+`source_versions` (sha256 per readable source file) sits at the top level,
+computed by `run_case.py`, not inside `inputs`.
 
 ### `figure_spec` (diagram)
 
@@ -58,11 +61,15 @@ scores or fabricate data.
   "editable": [{"path": "figure1.svg", "format": "svg", "text_editable": true}],
   "previews": [
     {"path": "figure1.pdf", "format": "pdf", "fonts_embedded": true},
-    {"path": "figure1.png", "format": "png", "dpi": 300}
+    {"path": "figure1.png", "format": "png", "dpi": 300, "color": "RGB",
+     "dimensions_px": [1200, 800]}
   ],
   "glyph_map": {"path": "figure1_glyph_map.json", "count": 8}
 }
 ```
+
+For a multi-figure spec, `outputs.figures` is a list of the above entries
+(one per figure) plus the single `glyph_map`.
 
 ### `data_mapping` (glyph records)
 
@@ -81,8 +88,12 @@ scores or fabricate data.
 
 ```json
 {"checks": [{"name": "arrow_matches_relation", "status": "pass", "detail": "..."}],
- "summary": "21/21 pass"}
+ "summary": "21/21 pass",
+ "rubric": [{"id": 1, "item": "...", "verdict": "pass", "evidence": "..."}]}
 ```
+
+`rubric` is optional; fill it when the case ships its own self-check rubric
+(e.g. a 16-point list) — one entry per point, verdict + evidence.
 
 ### `checkpoints`
 
