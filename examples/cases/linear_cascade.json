@@ -1,0 +1,23 @@
+{
+  "diagram_type": "mechanism",
+  "title": "Linear signaling cascade (example)",
+  "compartments": ["extracellular", "membrane", "cytoplasm", "nucleus"],
+  "entities": [
+    {"id": "lig", "label": "Ligand", "type": "ligand", "compartment": "extracellular",
+     "source": {"file": "example-source", "quote": "ligand"}},
+    {"id": "rec", "label": "Receptor", "type": "receptor", "compartment": "membrane",
+     "source": {"file": "example-source", "quote": "receptor"}},
+    {"id": "kin", "label": "Kinase", "type": "protein", "compartment": "cytoplasm",
+     "source": {"file": "example-source", "quote": "kinase"}},
+    {"id": "tf", "label": "TF", "type": "protein", "compartment": "nucleus",
+     "source": {"file": "example-source", "quote": "transcription factor"}}
+  ],
+  "relations": [
+    {"id": "r1", "from": "lig", "to": "rec", "type": "binding", "direction": "forward",
+     "source": {"file": "example-source", "quote": "ligand binds receptor"}},
+    {"id": "r2", "from": "rec", "to": "kin", "type": "activation", "direction": "forward",
+     "source": {"file": "example-source", "quote": "receptor activates kinase"}},
+    {"id": "r3", "from": "kin", "to": "tf", "type": "phosphorylation", "direction": "forward",
+     "source": {"file": "example-source", "quote": "kinase phosphorylates TF"}}
+  ]
+}
