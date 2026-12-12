@@ -175,6 +175,7 @@ def main():
         "verification": {
             "checks": all_checks,
             "summary": f"{len(all_checks) - len(fails)}/{len(all_checks)} pass",
+            "rubric": spec.get("rubric") or [],
         },
         "checkpoints": checkpoints,
         "tool_version": getattr(fl, "__version__", "unknown"),
