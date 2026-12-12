@@ -43,7 +43,7 @@ from matplotlib import font_manager as fm  # noqa: E402
 from matplotlib.patches import (Rectangle, FancyBboxPatch, Ellipse, Circle,
                                 RegularPolygon, FancyArrowPatch)  # noqa: E402
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 # --------------------------------------------------------------------------- #
@@ -384,9 +384,30 @@ def _draw_legend(ax, relations, entities, x0: float, fs: int, legend_cfg: Option
     y += 46
     for t, gloss in sorted(used_ent.items()):
         info = ENTITY_TYPES.get(t, ENTITY_TYPES["protein"])
-        ax.add_patch(Rectangle((x0, y - 7), 14, 12, fill=True, facecolor=info["fill"],
-                               edgecolor=info["stroke"], lw=1))
-        ax.text(x0 + 20, y, gloss, fontsize=fs - 4, color="#333333", va="center")
+        shape = info["shape"]
+        # swatch draws the SAME shape the diagram uses, so legend == figure
+        if shape == "ellipse":
+            ax.add_patch(Ellipse((x0 + 9, y), 22, 14, fill=True, facecolor=info["fill"],
+                                 edgecolor=info["stroke"], lw=1.2))
+        elif shape == "circle":
+            ax.add_patch(Circle((x0 + 9, y), 7.5, fill=True, facecolor=info["fill"],
+                                edgecolor=info["stroke"], lw=1.2))
+        elif shape == "hexagon":
+            ax.add_patch(RegularPolygon((x0 + 9, y), 6, radius=8.5, orientation=np.pi / 2,
+                                        fill=True, facecolor=info["fill"],
+                                        edgecolor=info["stroke"], lw=1.2))
+        elif shape == "receptor":
+            ax.add_patch(FancyBboxPatch((x0, y - 7), 20, 14, boxstyle="round,pad=0,rounding_size=6",
+                                        fill=True, facecolor=info["fill"],
+                                        edgecolor=info["stroke"], lw=1.2))
+        elif shape == "rounded_rect":
+            ax.add_patch(FancyBboxPatch((x0, y - 7), 18, 14, boxstyle="round,pad=0,rounding_size=4",
+                                        fill=True, facecolor=info["fill"],
+                                        edgecolor=info["stroke"], lw=1.2))
+        else:  # rect / container / unknown
+            ax.add_patch(Rectangle((x0, y - 7), 18, 14, fill=True, facecolor=info["fill"],
+                                   edgecolor=info["stroke"], lw=1.2))
+        ax.text(x0 + 24, y, gloss, fontsize=fs - 4, color="#333333", va="center")
         y += 34
 
     data_enc = legend_cfg.get("data_encoding") or []
@@ -408,6 +429,26 @@ def load_table(path: str, sheet: Optional[str] = None) -> List[Dict[str, Any]]:
     if ext == ".json":
         data = json.load(open(path, encoding="utf-8"))
         return data if isinstance(data, list) else data.get("rows", [])
+    if ext in (".xlsx", ".xlsm", ".xls"):
+        # lazy imports so CSV-only environments still work
+        try:
+            import openpyxl  # type: ignore
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+            ws = wb[sheet] if sheet else wb.worksheets[0]
+            rows = list(ws.iter_rows(values_only=True))
+            if not rows:
+                return []
+            headers = [str(h) if h is not None else "" for h in rows[0]]
+            return [dict(zip(headers, [v for v in r])) for r in rows[1:]]
+        except ImportError:
+            try:
+                import pandas as pd  # type: ignore
+                df = pd.read_excel(path, sheet_name=sheet or 0)
+                return df.to_dict("records")
+            except ImportError:
+                raise RuntimeError(
+                    "reading .xlsx needs openpyxl or pandas; install one or "
+                    "transcribe the table to CSV and point data.path at it")
     delim = "\t" if ext in (".tsv", ".txt") else ","
     with open(path, newline="", encoding="utf-8-sig") as fh:
         return [dict(r) for r in csv.DictReader(fh, delimiter=delim)]
@@ -415,6 +456,10 @@ def load_table(path: str, sheet: Optional[str] = None) -> List[Dict[str, Any]]:
 
 def render_bar_chart(spec: Dict[str, Any], out_dir: str, base_name: str) -> Tuple[str, List[Dict[str, Any]], List[float]]:
     _reset_glyphs()
+    cjk = find_cjk_font()
+    if cjk:
+        plt.rcParams["font.sans-serif"] = [cjk, "DejaVu Sans"]
+    plt.rcParams["font.family"] = "sans-serif"
     plt.rcParams["svg.fonttype"] = "none"
     plt.rcParams["pdf.fonttype"] = 42
     table = load_table(spec["data"]["path"], spec["data"].get("sheet"))
@@ -476,6 +521,10 @@ def render_bar_chart(spec: Dict[str, Any], out_dir: str, base_name: str) -> Tupl
 def render_line_chart(spec: Dict[str, Any], out_dir: str, base_name: str) -> Tuple[str, List[Dict[str, Any]], Optional[List[float]]]:
     """Line / dose-response / time-series chart with optional error bars."""
     _reset_glyphs()
+    cjk = find_cjk_font()
+    if cjk:
+        plt.rcParams["font.sans-serif"] = [cjk, "DejaVu Sans"]
+    plt.rcParams["font.family"] = "sans-serif"
     plt.rcParams["svg.fonttype"] = "none"
     plt.rcParams["pdf.fonttype"] = 42
     table = load_table(spec["data"]["path"], spec["data"].get("sheet"))
@@ -489,9 +538,10 @@ def render_line_chart(spec: Dict[str, Any], out_dir: str, base_name: str) -> Tup
     errcol = err.get("column")
     yerr = [float(r.get(errcol, 0) or 0) for r in table] if errcol else None
 
+    is_scatter = (spec.get("chart_type") or "").lower() == "scatter"
     fig, ax = plt.subplots(figsize=tuple(spec.get("figsize", [4.5, 3.2])))
-    ax.errorbar(xs, ys, yerr=yerr, marker="o", linestyle="-", capsize=3,
-                color="#4477aa", markersize=5, linewidth=1.6)
+    ax.errorbar(xs, ys, yerr=yerr, marker="o", linestyle="none" if is_scatter else "-",
+                capsize=3, color="#4477aa", markersize=5, linewidth=1.6)
     ax.set_xlabel((spec.get("x") or {}).get("label", xcol))
     ylabel = (spec.get("y") or {}).get("label", ycol)
     if (spec.get("y") or {}).get("unit"):
