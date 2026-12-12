@@ -1,6 +1,6 @@
 ---
 name: biological-pathway-diagram
-description: Turn biological mechanism and pathway material (paper text, pathway figures, source data) into semantically correct, source-traceable, editable SVG/PDF/PNG diagrams. Use when the task asks to draw, recreate, or edit a biological mechanism / signaling pathway / interaction diagram, map entities and their interactions (activation, inhibition, phosphorylation, ubiquitination, binding, recruitment, transport), or place entities in correct subcellular compartments with a consistent legend.
+description: Turn biological mechanism and pathway material (paper text, pathway figures, source data) into semantically correct, source-traceable, editable SVG/PDF/PNG figures. Use when the task asks to draw, recreate, or edit a biological mechanism / signaling pathway / interaction diagram, map entities and their interactions (activation, inhibition, phosphorylation, ubiquitination, binding, recruitment, transport), place entities in correct subcellular compartments with a consistent legend, or draw a data chart/plot (bar, line, dose-response, scatter with error bars and significance) from tabular source data.
 ---
 
 # Biological mechanism / pathway diagram Skill
@@ -63,10 +63,11 @@ style, direction, and compartment position must match what the material says.
 
 ## Fast path (preferred — three steps)
 
-1. Read `/input/case.json`, `task.md`, and the actual source material. Extract
-   entities (with `type` + `compartment`) and relations (with `type` +
-   `direction` + `evidence`), each with a `source` quote. Write this as
-   `spec.json` (schema in Step 1).
+1. Read `/input/case.json`, `task.md`, and the actual source material. If the
+   material is mechanism text, extract entities (with `type` + `compartment`) and
+   relations (with `type` + `direction` + `evidence`), each with a `source` quote.
+   If it is tabular data for a chart, write a chart spec with `data` + `chart_type`
+   (see Chart recipe). Write this as `spec.json` (schema in Step 1).
 2. Render and verify in one command:
 
    ```bash
@@ -155,8 +156,10 @@ fl.write_glyph_map(glyphs, "/app/output/figure1_glyph_map.json")
 ```
 
 For a data chart (when the case gives tabular source data), use
-`fl.render_bar_chart(spec, out_dir, name)` with `spec.data.path` + `x.column` +
-`y.column`.
+`fl.render_bar_chart` (`chart_type: "bar"`), `fl.render_line_chart`
+(`chart_type: "line"` / `"scatter"`), or simply `run_case.py` which dispatches on
+`chart_type` automatically. Spec needs `data.path` + `x.column` + `y.column`
+(+ optional `error` and `significance`); see Chart recipe.
 
 ### Step 4 — Export and verify (real evidence)
 
@@ -167,6 +170,12 @@ has a source, arrow endpoint matches relation type, entities sit inside declared
 compartments, no placeholder labels, SVG has editable text, PNG is non-blank,
 PDF non-trivial. Open the PNG and look at it; fix any overlap or wrong arrow.
 
+If the case ships its own rubric (e.g. a 16-point self-check list), apply **both**
+it and the machine checks, and record the rubric's verdicts in `result.json`
+under `verification.rubric` (one entry per point: item, pass/fail, evidence).
+`templates/rubric16.json` is a ready 16-point skeleton mapped to the machine
+checks; `checklists/verification.md` is the same reference in prose.
+
 ### Step 5 — Write `result.json`
 
 `run_case.py` writes it for you. If writing manually, include: `case_id`,
@@ -174,6 +183,27 @@ PDF non-trivial. Open the PNG and look at it; fix any overlap or wrong arrow.
 `data_mapping` (the glyph list), `sources`, `verification` (checks + summary),
 `changes`, `uncertainty`, `limitations`. A `partial` result must name every
 missing item in `limitations`.
+
+### Step 6 — Source-preserving edit (change a label and re-export)
+
+The saved `<name>_spec.json` is the source of truth. To change one label and
+re-export the whole set (SVG + PDF + PNG), edit the spec and re-run — do **not**
+hand-edit the rendered PNG:
+
+```bash
+python scripts/run_case.py --spec OUT/figure1_spec.json --out OUT --name figure1 --case-id SAME_CASE_ID
+```
+
+This keeps every other glyph, its `source`, and the legend, and re-exports all
+three formats from the one edited spec. Verify the edit took and nothing else
+drifted:
+
+- the new label appears in `figure1.svg` as a `<text>` element, the old one is gone;
+- `figure1_glyph_map.json` still has the same glyph count;
+- `result.json`'s `changes` records the label edit.
+
+This is the "open the source, change one label, re-export" check in the rubric;
+the editable SVG text itself can also be edited with any text tool.
 
 ## Diagram recipe (entities + relations + compartments)
 
@@ -199,6 +229,69 @@ spec = {
 svg, glyphs = fl.render_diagram(spec, "/app/output", "pathway")
 ```
 
+Save the spec as a JSON file (this is what `run_case.py --spec` reads); every
+entity/relation carries `source`, and unknown links are `inferred`, never blank:
+
+```json
+{
+  "case_id": "figure03",
+  "title": "RTK -> RAS -> ERK",
+  "compartments": ["membrane", "cytoplasm", "nucleus"],
+  "entities": [
+    {"id": "rtk", "label": "RTK", "type": "receptor", "compartment": "membrane",
+     "source": {"file": "paper.pdf", "quote": "receptor tyrosine kinase"}},
+    {"id": "ras", "label": "RAS", "type": "protein", "compartment": "cytoplasm",
+     "source": {"file": "paper.pdf", "quote": "RAS"}},
+    {"id": "erk", "label": "ERK", "type": "protein", "compartment": "nucleus",
+     "source": {"file": "paper.pdf", "quote": "nuclear ERK"}}
+  ],
+  "relations": [
+    {"id": "r1", "from": "rtk", "to": "ras", "type": "activation", "direction": "forward",
+     "source": {"file": "paper.pdf", "quote": "RTK activates RAS"}},
+    {"id": "r2", "from": "ras", "to": "erk", "type": "phosphorylation", "direction": "forward",
+     "source": {"file": "paper.pdf", "quote": "RAS phosphorylates ERK"}}
+  ]
+}
+```
+
+**Hard gate — do not finalize on failing checks.** Run the self-check; if any
+`fail` appears, fix the spec and re-render first. If a failure is genuinely
+unfixable (missing data, missing tool), set `status: "partial"` and name every
+missing item in `limitations` — never silently ship a broken figure.
+
+## Chart recipe (tabular source data)
+
+When the case gives tabular source data (CSV / TSV / JSON / XLSX) instead of
+mechanism text, write a chart spec with `data` (not `entities`). `run_case.py`
+auto-detects it. If the numbers are embedded in a PDF table, transcribe them to a
+CSV first (one column each for x / y / error) and point `data.path` at the CSV —
+never hardcode a value the file doesn't contain. Pick `chart_type` from the
+x-axis: categorical → `bar`; numeric dose/time → `line` or `scatter`.
+
+```json
+{
+  "chart_type": "bar",
+  "title": "Expression of marker genes",
+  "data": {"path": "data.csv"},
+  "x": {"column": "gene", "label": "Gene"},
+  "y": {"column": "expression", "label": "Expression", "unit": "TPM"},
+  "error": {"column": "sd", "kind": "SD"},
+  "significance": [
+    {"between": ["GeneA", "GeneB"], "label": "**",
+     "source": {"file": "data.csv", "quote": "p < 0.01"}}
+  ]
+}
+```
+
+- `error.kind` ∈ SD / SEM / CI — state which one; the glyph map records it.
+- `y.unit` is required, or set `y.dimensionless: true` (a missing unit is a real
+  defect the check flags).
+- `significance` brackets are drawn between two x-labels and must carry a `source`.
+- `chart_type: "line"` draws points joined by a line (dose-response / time series);
+  `"scatter"` draws points only. Both accept `error` bars.
+- The rendered values are read back and compared to the source (`bar_heights_match_source`);
+  a tampered or wrongly scaled number fails the check.
+
 ## Error handling
 
 - **Missing interaction direction**: draw dashed and mark `unknown`; never guess
@@ -216,9 +309,10 @@ svg, glyphs = fl.render_diagram(spec, "/app/output", "pathway")
 
 ## Bundled resources
 
-- `scripts/pathwaylib.py` — `render_diagram`, `render_bar_chart`, `validate_diagram`,
-  `validate_chart`, `verify_rendered_outputs`, `run_selfcheck`, `find_cjk_font`,
-  `write_glyph_map`, `write_result`; import and reuse.
+- `scripts/pathwaylib.py` — `render_diagram`, `render_bar_chart` (bar + significance),
+  `render_line_chart` (line / dose-response / scatter, with error bars),
+  `validate_diagram`, `validate_chart`, `verify_rendered_outputs`, `run_selfcheck`,
+  `find_cjk_font`, `write_glyph_map`, `write_result`; import and reuse.
 - `scripts/run_case.py` — one-command driver.
 - `references/entity-naming.md` — gene/protein/species/complex naming.
 - `references/interaction-semantics.md` — wording → arrow type mapping.
