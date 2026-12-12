@@ -1,0 +1,9 @@
+{
+  "note": "Default style for biological mechanism diagrams; adapt to the target journal.",
+  "font": {"family": "sans-serif", "size": 11, "cjk": null},
+  "entity": {"width": 150, "height": 44, "rx": 10},
+  "line": {"width": 1.8},
+  "figure": {"dpi": 300, "transparent": false},
+  "legend": {"show": true},
+  "save": {"svg_fonttype": "none", "pdf_fonttype": 42}
+}
