@@ -33,6 +33,7 @@ Reads a mechanism spec (entities with `type`/`compartment`, relations with
 | `schemas/result.schema.md` | `result.json` contract |
 | `checklists/verification.md` | annotation checklist + negative controls |
 | `templates/style_default.json` | reusable style configuration |
+| `templates/rubric16.json` | 16-point self-check rubric mapped to machine checks |
 | `examples/README.md` | minimal synthetic example |
 | `examples/cases/` | reusable test specs (linear cascade, branch + feedback) |
 | `RUBRIC_MAPPING.md` | scoring point → implementation → check → evidence |
