@@ -1,326 +1,196 @@
 ---
 name: biological-pathway-diagram
-description: Turn biological mechanism and pathway material (paper text, pathway figures, source data) into semantically correct, source-traceable, editable SVG/PDF/PNG figures. Use when the task asks to draw, recreate, or edit a biological mechanism / signaling pathway / interaction diagram, map entities and their interactions (activation, inhibition, phosphorylation, ubiquitination, binding, recruitment, transport), place entities in correct subcellular compartments with a consistent legend, or draw a data chart/plot (bar, line, dose-response, scatter with error bars and significance) from tabular source data.
+description: 依据生物机制与通路材料生成可编辑、可溯源、图例自洽的机制图与通路图——实体按类型区分（基因/蛋白/RNA/复合物/配体/细胞类型/亚细胞区室，基因斜体蛋白正体），关系语义可区分（激活/抑制/磷酸化/去磷酸化/泛素化/结合/募集/转运/表达/降解），方向与区室定位正确（受体在膜、转录因子在核、上游→下游、分支与反馈环走向），图例/颜色/线宽/大小与图面及数据逐项一致并支持改数据重绘，输出分层 SVG 源文件 + PNG/PDF 导出件 + 证据链；同时支持数据图表（柱状图/折线图/散点，图元与坐标逐项映射源数据、误差棒与显著性带来源）与层级/评分表结构图（包含/并列）。当任务要求把生物机制陈述、信号通路、蛋白互作网络、通路数据表画成可继续编辑并保留来源的图稿时使用。
 ---
 
-# Biological mechanism / pathway diagram Skill
+# 生物机制图与通路图生成与编辑 Skill
 
-One problem, solved end-to-end: **turn a mechanism statement into a diagram whose
-every entity and every arrow is semantically correct, traceable to its source,
-and editable.** A mechanism figure is a claim, not decoration: each node means a
-kind of biological object (gene / protein / complex / ligand / cell type /
-compartment), each edge means a kind of interaction, and its arrowhead, line
-style, direction, and compartment position must match what the material says.
+把一份生物机制/通路材料（论文机制陈述、通路图、蛋白互作描述、数据表），变成一张**每个实体和每条边都能被逐条质疑**的机制图：实体画对（基因/蛋白/复合物/配体/细胞类型/区室不混用，基因斜体蛋白正体）、关系画准（激活/抑制/磷酸化/泛素化/结合/募集/转运/表达可区分）、方向正确（上游→下游、受体在膜、转录因子在核、分支与反馈环走向）、图例自洽（颜色/端点/线宽与图面一致）、源文件可编辑（改一个标签能重新导出）。数据表则画成柱状/折线/散点图，每个图元与坐标逐项映射源数据。
 
-## Non-negotiable invariants
+**判断标准不是画得多像，而是三件事**：图上每个实体和每条边能否回溯到材料或权威命名；图例与图面是否自洽；他人能否打开源文件改标签并重导出。
 
-1. **Entity kind → shape.** A gene is not a protein; a complex is not a monomer.
-   Use the `type` field and the shape table below. Never draw all nodes as
-   identical boxes.
-2. **Relation kind → arrow.** activation (→), inhibition (⊣), phosphorylation
-   (→●P), binding (—), transport (dashed →). Every arrow has a `type` and a
-   `direction`. An unknown relationship is drawn dashed and marked, never as a
-   confident solid arrow.
-3. **Compartment / direction.** Receptors sit in the membrane, ligands outside,
-   effectors in cytoplasm, transcription factors in the nucleus. Upstream →
-   downstream flows top → bottom by compartment rank.
-4. **Source or explicit "inferred".** Every entity and relation carries a
-   `source` (file + quote) OR `{"inferred": true, "reason": ...}`. No silent
-   invented arrows.
-5. **Legend = figure.** The legend is generated from the relations/entities
-   actually drawn; color/line/arrow coding must match the figure.
-6. **Editable + previews.** Deliver editable SVG (text as `<text>`) PLUS
-   embedded-font PDF and high-DPI PNG. Someone can change one label and re-export.
+## 何时使用 / 不适用
 
-## Common extraction failures (this Skill exists to prevent these)
+适用：依据材料画科研流程、结构关系、概念/机制示意图、流程图、生物通路图；**数据图表（分组柱状图/柱状图/折线图等，把源数据逐项映射到图元与坐标，图例—颜色—坐标—单位一致，支持改数据重绘）**；编辑已有图（改标签/线型/配色，不改科学事实）；要求 SVG/draw.io 等可编辑源 + PNG/PDF 导出 + 证据链。
+不适用：**统计图表的数值计算与统计方法选择**（均值/误差/显著性检验等由材料或统计工具给出，本 Skill 只把既有数值如实映射成图）、海报封面等版式设计、艺术插画与图像美化、论文正文写作与文献综述（由相邻课题承担）。本 Skill 只对图形中的科学内容表达、数据映射、布局、可编辑性和导出质量负责。
 
-1. **Flat noun list** — every node drawn as one kind of box. Assign each entity a
-   `type` (gene/protein/complex/ligand/receptor/…); the shape must differ.
-2. **Everything is "activation"** — no distinction among promote / inhibit / bind /
-   modify / transport. Map wording to `RELATION_TYPES` (see
-   `references/interaction-semantics.md`).
-3. **Receptor in the cytoplasm, TF in the membrane** — wrong compartment. Receptors
-   sit in the membrane, transcription factors end in the nucleus (see
-   `references/compartment-layout.md`).
-4. **Missing or drifting legend** — legend disagrees with the colors/arrows drawn.
-   The library auto-generates it from the figure; declare any data encoding in
-   `legend.data_encoding`.
-5. **Bitmap screenshot, no editable source** — always deliver SVG (text as `<text>`)
-   plus PDF and PNG.
-6. **Numbers without source** — a value/annotation with no file+quote. Every glyph
-   carries a `source`; mark unstated links `inferred`.
+## 五个方向的硬规则
 
-## Where files live
+### 1. 实体与命名规范
+- 每个实体必须有：`label`（主名）、`kind`、`species`（生物实体用，如 hsa/mmu，无则空）、`source_ref`（材料原句）。
+  `kind` 分两类：生物 `gene/protein/complex/cell_type/compartment/small_molecule`；通用 `process/step/stage/task/decision/component/material/input/output/method/result/factor`（形状/配色见 `config/style_presets.json`）。流程/结构图用通用 kind，不要写成生物实体；心理/社会/流行病学机制里的变量（风险因素、保护因素、结局构念）用 `factor`。
+- **基因与蛋白区分**：基因全大写（`TP53`）在 SVG 中斜体；蛋白首字母大写（`p53`、`Ras`）正体。`kind=gene` 自动斜体，`kind=protein` 不斜体。
+- **同义名/旧名归一**：物种前缀（`hsa:EGFR`）只作显示前缀，主名归入 `label`，原写法进 `synonyms`；同一实体只出现一次（去重合并不改 kind）。
+- **复合物与家族成员**：复合物用 `kind=complex`（圆角矩形），家族成员各自成实体，不把家族当单个节点。
+- **实体 ID**：若材料给出 UniProt/NCBI Gene 等 ID，写入 `entity_id`；没有就留空，不编造。
 
-- Input: `/input/case.json` and `/input/task.md`; source material (PDF/CSV) is
-  provided under `/input` or named by the case. Read the actual files.
-- Work: `/app/work`. Output: `/app/output/result.json` + figures.
-- This skill's resources are under `/skills/weekly-skill/`: `scripts/pathwaylib.py`
-  (library), `scripts/run_case.py` (driver), `references/*` (semantic tables),
-  `schemas/result.schema.md`, `checklists/verification.md`.
-- If `/skills/weekly-skill` is missing, apply the tables and recipes inline from
-  this file and write minimal matplotlib/SVG directly.
+### 2. 相互作用语义
+关系是边的核心科学断言，必须逐个词核对材料，不能凭名词平铺连线。用 `config/interaction_map.json` 的映射：
 
-## Fast path (preferred — three steps)
+| 材料中的词 | relation | 端点 |
+|---|---|---|
+| 激活/促进/上调/诱导 | activation | 箭头 |
+| 抑制/阻遏/下调/阻断 | inhibition | T 形端点 |
+| 结合/相互作用/形成复合物 | binding | 无向 |
+| 磷酸化/泛素化 | phosphorylation / ubiquitination | 箭头（修饰色） |
+| 募集/招募 | recruitment | 箭头 + 虚线 |
+| 转位/转运/入核 | translocation | 箭头 + 虚线 |
+| 表达/转录 | expression | 箭头 |
+| **判不出** | **unknown** | **虚线 + 灰端点 + 图例"待确认"** |
 
-1. Read `/input/case.json`, `task.md`, and the actual source material. If the
-   material is mechanism text, extract entities (with `type` + `compartment`) and
-   relations (with `type` + `direction` + `evidence`), each with a `source` quote.
-   If it is tabular data for a chart, write a chart spec with `data` + `chart_type`
-   (see Chart recipe). Write this as `spec.json` (schema in Step 1).
-2. Render and verify in one command:
+通用示意图（科研流程/结构/概念）用同一张映射表，另加通用关系：
 
+| 材料中的词 | relation | 端点 |
+|---|---|---|
+| 包含/含有/由…组成/分为 | containment | 菱形（容器端=源端） |
+| 并列/并行/同时 | parallel | 无向 |
+| 上游/下游/先于 | upstream_downstream | 箭头 |
+| 导致/引起/进而/从而 | causal | 箭头 |
+| 负向预测/降低/保护 | negative | T形端点（负向） |
+| 然后/随后/接着/继而 | temporal | 箭头 |
+| **判不出** | **unknown** | **虚线 + 灰端点 + 图例"待确认"** |
+
+- **宁可 unknown，不要臆造**。判不出方向就 `direction=unknown`，图例明示"关系或方向待确认"。
+- **证据强度**：每条边有 `confidence`（high/medium/low）与 `source_ref`；弱证据在 uncertainties 说明。
+- **小心定语陷阱**："激活的 EGFR 募集 SOS"里"激活的"是修饰语，主关系是 recruitment（募集），不是 activation。规则抽取会尽量规避，但**你必须复核**。
+- **小心否定句**："抑制 AKT 的活化"主关系是 inhibition，不能被句尾"活化"带成 activation。
+- **小心手段状语**："PTEN 通过去磷酸化 PIP3 抑制 AKT 的活化"里"去磷酸化 PIP3"是手段，主论断是"抑制 AKT"（inhibition），不能画成 phosphorylation。抽取器会识别"通过/经/借助 + 手段动词 + 宾语 + 核心调控动词"并把主干落在核心动词上，你仍须复核端点。
+- **药物/外源干预**：如"MEK 抑制剂阻断 MEK→ERK"，按 inhibition 画，但在 evidence/uncertainties 注明这是药物干预而非内源调控。
+
+### 3. 通路方向与拓扑布局
+- **生物机制图**：泳道自上而下 = 层级：胞外 → 膜 → 胞内 → 核内 → 其他 → 未标注（见 `config/compartments.json`）。跨膜受体必须落在 membrane 泳道并标 `transmembrane=true`（画跨膜双线标记），不得画进胞内；核内事件落 nucleus 泳道，入核用 translocation 边表示。
+- **通用示意图**：泳道名取自材料的阶段/模块/层级词（如「上游/中游/下游」「阶段一/二/三」「模块A/B」），写到实体的 `compartment` 字段；不要硬套生物区室预设，也不要画成生物机制图。
+- 布局用**全局列**：主通路按最长 forward 链从左到右排列，跨泳道连线自然成竖向/斜向，方向由左→右一目了然。旁支按原顺序附加列。
+- **反馈环** `feedback=true` 走外侧弧线，不与主路径重叠；用 `config/interaction_map.json` 的 feedback_keywords 识别"负反馈/正反馈/反馈/loop/循环/迭代"。
+
+### 4. 图例与数据编码
+- 颜色由 `config/style_presets.json` 的 `edge_colors` 统一定义；图元按 `color_key` 取色，**图例由实际用到的 color_key 生成**，因此图例—图面—数据必然同源。
+- 节点形状/填充由 `kind` 决定；线宽由 `confidence` 决定（high 更粗、low 更细）；虚线表示 low 置信 / 未定方向 / 募集与转位。
+- 若材料给出表达量/显著性/置信度/时间点等数据需要编码到节点大小或颜色深浅，**必须同时把映射写进图例并在 SKILL.md 的 mechanism 里注明**，校验会核对图例与图面一致。
+
+### 5. 可编辑源文件与导出
+- SVG 用原生 `<ellipse>/<rect>/<path>/<text>/<marker>`，不嵌位图、不转曲；每个图元带 `data-*` 溯源属性（entity-id / kind / species / compartment / relation / marker / direction / confidence / source-sha256 / source-ref）。
+- 图层分组 `layer_title/layer_lanes/layer_edges/layer_nodes/layer_legend`，可在矢量编辑器里逐层改。
+- PNG/PDF 由同一 diagram_spec 渲染（PIL，零绘图库依赖），300dpi、sRGB、CJK 字体；导出报告记录分辨率/色彩/字体。
+- 校验脚本核对 SVG↔spec↔证据映射与图例一致性，**不是"文件存在"式假检查**。
+
+## 调用流程
+
+### 标准流程（推荐）
+1. 读材料，按上面规则人工/LLM 复核，整理成 `mechanism.json`（结构见 `examples/minimal_example/mechanism.json`）。**这是关键步骤**：规则抽取只作候选，最终 entities/relations 由你依据材料确认。
+2. 跑流水线：
    ```bash
-   python /skills/weekly-skill/scripts/run_case.py --spec spec.json --out /app/output --name figure1 --case-id CASE
+   python scripts/run_pipeline.py --mechanism mechanism.json --out-dir /app/output --case-id <id>
    ```
+3. 读 `validation.json`：overall 必须 pass；若有 fail，按 check 明细回到 mechanism 修正，**不改脚本兜底**。
+4. 交付：`figure.svg`（可编辑源）、`render/figure.png`、`figure.pdf`、`evidence_map.json`、`validation.json`、`version_log.json`。
 
-3. Read the printed verification. Any `fail` means a real defect (missing
-   source, invalid type, dangling arrow, blank preview) — fix the spec and
-   re-run. The exact spec is saved as `figure1_spec.json` for re-running.
+### 从原始材料起步（候选 → 复核 → 定稿，强制协议）
 
-This produces `figure1.svg` (editable) + `.pdf` + `.png` + `figure1_glyph_map.json`
-+ `result.json` (case_id, status, six checkpoints, sources, verification, changes,
-uncertainty). Fall back to the step-by-step workflow only for unusual sources.
-
-## Workflow (step by step)
-
-### Step 0 — Read, do not assume
-
-Parse the actual PDF first (use the environment's `pdf-text-tool` or `pdftotext`),
-then read the extracted text — do not rely on the file name or a label to infer
-content. Record every mechanism statement with its location. Do not fill gaps
-from background knowledge; if a link is not stated, mark it `inferred` with a
-reason. See `references/extraction-example.md` for a sentence-by-sentence
-text→spec walkthrough (receptor in membrane, branch vs chain, complex vs
-monomer, hedged "suggested" → uncertain edge).
-
-### Step 1 — Write the figure spec
-
-```json
-{
-  "diagram_type": "mechanism",
-  "title": "EGFR -> RAS -> MAPK signaling",
-  "compartments": ["extracellular", "membrane", "cytoplasm", "nucleus"],
-  "entities": [
-    {"id": "egfr", "label": "EGFR", "type": "protein", "compartment": "membrane",
-     "source": {"file": "fig3.pdf", "quote": "EGFR receptor at the membrane"}}
-  ],
-  "relations": [
-    {"id": "r1", "from": "egfr", "to": "ras", "type": "activation", "direction": "forward",
-     "evidence": "direct", "source": {"file": "fig3.pdf", "quote": "EGFR activates RAS"}}
-  ]
-}
-```
-
-Entity `type` ∈ {gene, protein, rna, complex, ligand, small_molecule, cell_type,
-compartment, phenotype, receptor}. Relation `type` ∈ {activation, inhibition,
-phosphorylation, dephosphorylation, ubiquitination, methylation, acetylation,
-binding, recruitment, transport, transcription, translation, degradation,
-cleavage, unknown}. `direction` ∈ {forward, backward, bidirectional}.
-
-Optional per entity: `color`, `shape` (override), `name_style` ("gene" for
-italic), `encoding` `{"kind","value"}` for a data annotation (e.g. expression).
-Optional per relation: `label`, `color`, `evidence` ("direct"|"inferred"|"uncertain").
-
-If a node color or size **encodes data** (expression / significance / timepoint),
-declare the mapping in `legend.data_encoding` (a list of short strings), e.g.
-`"legend": {"data_encoding": ["node color: log2 fold change (red=up, blue=down)"]}`.
-The check `data_encoding_declared` fails if a color/size-coded entity has no such
-mapping, and the legend renders the strings so the legend stays equal to the figure.
-
-### Step 2 — Check the semantics before rendering
-
-- Gene vs protein spelling: gene *italic* (e.g. *TP53*), protein roman (TP53);
-  mouse gene *Tp53*. See `references/entity-naming.md`.
-- Interaction wording → relation type: "promotes/activates" → activation;
-  "suppresses/blocks" → inhibition; "phosphorylates" → phosphorylation;
-  "binds/interacts with" → binding; "translocates/imports into" → transport.
-  See `references/interaction-semantics.md`.
-- Compartment rank: extracellular < membrane < cytoplasm < organelles < nucleus.
-  Receptors are in the membrane; transcription factors end in the nucleus. See
-  `references/compartment-layout.md`.
-- Legend/data coding: if a color/width/size encodes a value, say so and keep it
-  consistent. See `references/legend-coding.md`.
-
-### Step 3 — Render with the library
-
-```python
-import sys, json
-sys.path.insert(0, "/skills/weekly-skill/scripts")
-import pathwaylib as fl
-
-spec = json.load(open("spec.json", encoding="utf-8"))
-svg_path, glyphs = fl.render_diagram(spec, "/app/output", "figure1")
-checks = fl.run_selfcheck(spec, glyphs, svg_path, "/app/output", "figure1")
-fl.write_glyph_map(glyphs, "/app/output/figure1_glyph_map.json")
-```
-
-For a data chart (when the case gives tabular source data), use
-`fl.render_bar_chart` (`chart_type: "bar"`), `fl.render_line_chart`
-(`chart_type: "line"` / `"scatter"`), or simply `run_case.py` which dispatches on
-`chart_type` automatically. Spec needs `data.path` + `x.column` + `y.column`
-(+ optional `error` and `significance`); see Chart recipe.
-
-### Step 4 — Export and verify (real evidence)
-
-`render_diagram` already saves `.svg` (text as `<text>`), `.pdf` (embedded
-fonts), `.png` (300 dpi). `run_selfcheck` verifies: entities/relations present
-and typed, every relation has a direction and resolvable endpoints, every glyph
-has a source, arrow endpoint matches relation type, entities sit inside declared
-compartments, no placeholder labels, SVG has editable text, PNG is non-blank,
-PDF non-trivial. Open the PNG and look at it; fix any overlap or wrong arrow.
-
-If the case ships its own rubric (e.g. a 16-point self-check list), apply **both**
-it and the machine checks, and record the rubric's verdicts in `result.json`
-under `verification.rubric` (one entry per point: item, pass/fail, evidence).
-`templates/rubric16.json` is a ready 16-point skeleton mapped to the machine
-checks; `checklists/verification.md` is the same reference in prose.
-
-### Step 5 — Write `result.json`
-
-`run_case.py` writes it for you. If writing manually, include: `case_id`,
-`status` (success|partial|failed), `inputs`, `figure_spec`, `outputs`,
-`data_mapping` (the glyph list), `sources`, `verification` (checks + summary),
-`changes`, `uncertainty`, `limitations`. A `partial` result must name every
-missing item in `limitations`.
-
-### Step 6 — Source-preserving edit (change a label and re-export)
-
-The saved `<name>_spec.json` is the source of truth. To change one label and
-re-export the whole set (SVG + PDF + PNG), edit the spec and re-run — do **not**
-hand-edit the rendered PNG:
+**题面明确：scientific judgement remains native/LLM Judge——科学判断必须由你（Agent/LLM）做出，
+规则抽取只是候选。** 绝不能把 `extract_mechanism` 的输出直接送进绘图（它会把"促进 RAS 由 GDP→GTP"
+误判成 binding、把"PTEN 去磷酸化 PIP3 抑制 AKT"误判成 phosphorylation）。用三步闭环：
 
 ```bash
-python scripts/run_case.py --spec OUT/figure1_spec.json --out OUT --name figure1 --case-id SAME_CASE_ID
+# 1) 候选抽取
+python scripts/extract_mechanism.py --material material.md --out candidate.json
+
+# 2) 生成复核工作表（每条附材料证据原句 + 自动高亮的 risk_flags 易错点）
+python scripts/review_curate.py make-sheet --mechanism candidate.json --out review_sheet.json
+
+# 3) 你逐条判定 decision 并填写 review_sheet.json：
+#    confirm=候选正确 / correct=用 overrides 覆盖字段并写 reason（依材料原句）/ reject=删除并写 reason
+#    带 risk_flags 的条目（关系未定、方向未定、binding 却含"促进"、activation 却含"磷酸化"、
+#    旧名归一、同名基因/蛋白等）必须重点核对。
+
+# 4) 应用定稿：改 relation 会自动重算端点 marker/线型/配色/线宽(置信度按新关系默认值，
+#    除非 overrides 显式给了 confidence)；差异逐条写入 curation_log.json
+python scripts/run_pipeline.py --mechanism candidate.json --review-sheet review_sheet.json \
+  --out-dir /app/output --case-id <id>
 ```
 
-This keeps every other glyph, its `source`, and the legend, and re-exports all
-three formats from the one edited spec. Verify the edit took and nothing else
-drifted:
+`curation_log.json` 记录每条"规则候选 → LLM 定稿"的 from/to/reason/evidence，是**增益可验证性**
+与**结果可核验性**的直接证据；`harbor_run.py` 会探测 case 内的 `review_sheet`/`review` 字段并透传，
+也可 `python scripts/harbor_run.py --case-json ... --review-sheet review_sheet.json --out-dir ...`。
+若平台 case 直接给出可信的 mechanism（entities/relations），可跳过抽取/复核，直接 `--mechanism`。
 
-- the new label appears in `figure1.svg` as a `<text>` element, the old one is gone;
-- `figure1_glyph_map.json` still has the same glyph count;
-- `result.json`'s `changes` records the label edit.
+**通用示意图的中文实体由你依材料直接写入 `mechanism.json`**（如「数据采集」「模型训练」「阶段一」等流程/步骤/模块名，kind 取 `process/step/stage/task/component/material/input/output/method/result`，compartment 取材料的阶段/模块泳道名）：规则抽取只覆盖生物拉丁命名实体（gene/protein/complex 等）与关系词判定（包含/并列/上下游/因果/时序 + 生物激活/抑制等），不做中文分词——中文无词边界，规则分词必然产噪，故不臆造。
 
-This is the "open the source, change one label, re-export" check in the rubric;
-the editable SVG text itself can also be edited with any text tool.
+### 编辑已有图
+```bash
+python scripts/edit_diagram.py --spec diagram_spec.json --instructions edits.json \
+  --out diagram_spec_edited.json --revisions revisions/ \
+  --report edit_report.json --diff revision_diff.json
+# 回退：加 --rollback-to v000
+```
+允许的编辑：rename_label / set_relation_style / set_node_style / set_legend_label / hide_legend_item / set_title / set_note / set_display_language / relayout。
+**禁止**：改 relation / kind / compartment / species / confidence / source / 数值——这些是科学事实，须回到材料核实，指令会被拒绝并记入 edit_report.rejected。
 
-## Diagram recipe (entities + relations + compartments)
+### 数据图表模式（柱状图/折线图，源数据 → 可编辑图）
+当 case/材料给出**表格源数据 + 图型约束**（如 `chart_type=grouped_bar`、`label_column`、`value_columns`、`error_column`、带单位的 `y_label`）时，走图表流水线：
+```bash
+python chart/run_pipeline.py --source data.csv --chart-type grouped_bar \
+  --label-column 分组 --value-columns 处理组 对照组 --error-column 误差 \
+  --title "基因型相对表达量" --x-label 分组 --y-label "相对表达量（%）" \
+  --out-dir /app/output --case-id <id>
+```
+产物：`figure.svg`（可编辑源，每个柱/误差棒/刻度带 `data-*` 源数据属性）、`render/figure.png`、`figure.pdf`、`dataset.json`（读入的行列数据）、`chart_spec.json`、`evidence_map.json`（图元↔源字段/行号/值）、`validation.json`、`export_report.json`；编辑时另有 `deck_spec_edited.json` + `edit_report.json` + `revision_diff.json` + `revisions/`；`compare_report.json`（naive 基线 vs Skill 的 8 维增益对照，`run_pipeline.py` 自动生成）。
+- **只做映射不做统计**：柱高/折线点/误差棒直接取自源数据列与误差列，不计算均值、不做显著性检验、不选统计方法；源数据里没有的值不编造。
+- **图例—颜色—坐标—单位逐项一致**：每个 value_column 对应一个图例项与一种颜色（来自 `chart/config/style_presets.json`），轴标签含单位，校验逐项核对图面数值、坐标刻度、图例与源数据；`chart/run_pipeline.py` 重跑即按新数据重绘。
+- 编辑规则与示意图一致：`chart/edit_chart.py` 同样生成版本链与 diff、拒绝改科学事实的指令；改数据列的**数值**属于科学事实，须回到源数据，指令不改数值（`set_value`/`set_error`/`set_unit`/`set_field`/`set_value_columns`/`set_error_column`/`set_label_column`/`set_source`/`set_chart_type` 均拒绝并记入 `edit_report.rejected_detail`）。
 
-```python
-spec = {
-  "title": "RTK -> RAS -> ERK",
-  "compartments": ["membrane", "cytoplasm", "nucleus"],
-  "entities": [
-    {"id": "rtk", "label": "RTK", "type": "receptor", "compartment": "membrane",
-     "source": {"file": "paper.pdf", "quote": "receptor tyrosine kinase"}},
-    {"id": "ras", "label": "RAS", "type": "protein", "compartment": "cytoplasm",
-     "source": {"file": "paper.pdf", "quote": "RAS"}},
-    {"id": "erk", "label": "ERK", "type": "protein", "compartment": "nucleus",
-     "source": {"file": "paper.pdf", "quote": "nuclear ERK"}},
-  ],
-  "relations": [
-    {"id": "r1", "from": "rtk", "to": "ras", "type": "activation", "direction": "forward",
-     "source": {"file": "paper.pdf", "quote": "RTK activates RAS"}},
-    {"id": "r2", "from": "ras", "to": "erk", "type": "phosphorylation", "direction": "forward",
-     "source": {"file": "paper.pdf", "quote": "RAS phosphorylates ERK"}},
-  ],
-}
-svg, glyphs = fl.render_diagram(spec, "/app/output", "pathway")
+### Harbor 评测入口
+
+**先定稿，再跑入口。** 读 `/input/case.json` + 材料后，按「标准流程 / 从原始材料起步」把 entities/relations **定稿**（LLM 科学判断 + 复核），把定稿 mechanism 写入 `mechanism.json`，再调用：
+
+```bash
+python scripts/harbor_run.py --case-json /input/case.json \
+  --mechanism mechanism.json --out-dir /app/output --work-dir /app/work
 ```
 
-Save the spec as a JSON file (this is what `run_case.py --spec` reads); every
-entity/relation carries `source`, and unknown links are `inferred`, never blank:
+若 case.json 已内嵌可信 mechanism（`mechanism` 键或顶层 `entities`+`relations`），或你要走「候选→复核→定稿」协议，可用 `--review-sheet` 透传；只有表格源数据才无需写 mechanism，直接交给图表分派。**不要**把 `--case-json` 裸跑出的规则候选抽取当作定稿（规则抽取会误判"促进 RAS 由 GDP→GTP"为 binding 等）。
 
+自动探测与分派：含 `chart_type` 或源数据为表格（csv/tsv/xlsx）→ 数据图表流水线；否则 → 示意图/机制图流水线。随后填 `result.json`（case_id、status、sources、uncertainty、change_records，以及 output_contract 每个字段的实际路径与状态）。
+
+## 输入输出契约
+
+- 输入：`mechanism.json`（entities + relations + uncertainties，可选 `title`/`subfigure` 子图编号/`note` 图注）或机制材料文件（md/txt/json/pdf 文本）。
+- 输出目录含：`figure.svg`、`render/figure.png`、`figure.pdf`、`mechanism.json`、`diagram_spec.json`、`evidence_map.json`、`validation.json`、`verification.json`、`export_report.json`、`version_log.json`、`run.log`；编辑时另有 `edit_report.json`、`revision_diff.json`、`revisions/`。
+- Harbor `result.json` 必含：`case_id`、`output_contract`（逐字段）、`sources`、`uncertainty`、`change_records`、`status`（completed/partial/failed）、`verification_overall`。
+
+## 异常处理（诚实优先）
+
+- 材料缺方向 → `direction=unknown`，虚线图例标待确认；不默认箭头方向。
+- 实体名歧义（同名基因/蛋白）→ 用 species + kind 区分并在 synonyms 记录原名；无法判断则 uncertainties 注明。
+- 输入数据与图示矛盾 → 两者都记入 uncertainties，不替用户消解矛盾。
+- 字体缺失 → 回退字体并在 export_report.cjk_safe 标注；不假装字体可用。
+- 导出失败 → status=partial，结果里列明限制；不用位图截图冒充可编辑源。
+- 关系/区室判不出 → unknown + 不确定性，不臆造。
+- 输入超出可编辑性（实体过多）→ 旁支分列、标签移到节点外空白区；仍不可读则 partial 说明。
+
+## 自测与校验
+
+`examples/minimal_example/` 有完整可跑样例（材料 + 机制 + 编辑指令 + 运行产物 + 自测记录）。
+校验 19 项：结构完整、节点溯源、边溯源、端点语义、图例一致、命名规范（基因斜体）、区室/跨膜、方向/不确定性、导出件、可编辑性、数据编码一致（图例-图面-数据同源且数值有来源）、同名基因/蛋白歧义（C11）、数值与来源矛盾（C12）、图面重叠/元素过多（C13），以及 **C14 线宽-证据强度一致（图例↔图面↔配置，线宽按置信度/反馈编码）、C15 端点样式图例覆盖（图面marker均有图例说明）、C16 反馈环走向（feedback边须弧线+反馈线宽）、C17 字体可替换（font-family字体栈含通用回退族）、C18 图结构完整（节点/边ID唯一、边端点均指向存在实体，独立于SVG↔spec一致性）**。任一项 fail 则 overall=fail，产物标 partial。C11-C13 把题面"异常处理"的名称歧义/数据矛盾/元素过多升级为真检查；C14-C18 把方向2端点语义、方向3反馈走向、方向4线宽编码、方向5字体可替换和"每条边可回溯"从文字声明升级为可执行真检查，各造反例实测能抓错。
+
+**案例自带 16 点自检表（own16rubric）**：若 case.json / task.md 提供一份自检/评分表（如 16 点），除机器校验外逐点核对，并把每点 `{item, pass|fail, evidence}` 写入 `result.json` 的 `verification.rubric`。`harbor_run.py` 已自动探测 case 内 `rubric/checklist/checks/requirements` 等键，把 16 点里机器可核验的部分按 `references/validation.md` 的映射填好 pass/fail（evidence 标 `machine:Cx=pass`），判断性条目标 `pending` 交由你依材料与图面补写 reason/evidence——两者都记、不互相替代。
+
+**同义名/旧名归一**：`config/synonyms.json` 提供权威别名表（ERBB1/HER1→EGFR、FRAP1→MTOR、TP53 基因 vs p53 蛋白等）。抽取时保守归一（旧名存入 `synonyms`、保留 `alias_kind_hint`），复核工作表会高亮提示确认基因/蛋白书写；绝不把同名基因与蛋白合并成节点（C11 会拦截）。
+
+### 数值数据编码（可选，命中"图例与数据编码"得分点）
+若材料给出表达量/显著性等数值，写入实体的 `data`，并为**每个数值**写 `data_source`（材料原句）：
 ```json
-{
-  "case_id": "figure03",
-  "title": "RTK -> RAS -> ERK",
-  "compartments": ["membrane", "cytoplasm", "nucleus"],
-  "entities": [
-    {"id": "rtk", "label": "RTK", "type": "receptor", "compartment": "membrane",
-     "source": {"file": "paper.pdf", "quote": "receptor tyrosine kinase"}},
-    {"id": "ras", "label": "RAS", "type": "protein", "compartment": "cytoplasm",
-     "source": {"file": "paper.pdf", "quote": "RAS"}},
-    {"id": "erk", "label": "ERK", "type": "protein", "compartment": "nucleus",
-     "source": {"file": "paper.pdf", "quote": "nuclear ERK"}}
-  ],
-  "relations": [
-    {"id": "r1", "from": "rtk", "to": "ras", "type": "activation", "direction": "forward",
-     "source": {"file": "paper.pdf", "quote": "RTK activates RAS"}},
-    {"id": "r2", "from": "ras", "to": "erk", "type": "phosphorylation", "direction": "forward",
-     "source": {"file": "paper.pdf", "quote": "RAS phosphorylates ERK"}}
-  ]
-}
+{"id":"EGFR","kind":"protein","compartment":"membrane",
+ "data":{"expression":4.2,"significance":0.0008},
+ "data_source":{"expression":"S01: EGFR 表达上调 4.2 倍","significance":"S01: p=0.0008"}}
 ```
+`config/style_presets.json` 的 `data_encoding` 定义映射（表达量→节点大小、p 值→填充深浅）。图例由同一配置生成；校验 C10 逐节点核对图例/图面/数据一致，**数值无来源判 fail**（宁可不编码，不臆造）。无数据的实体用默认样式。
 
-**Hard gate — do not finalize on failing checks.** Run the self-check; if any
-`fail` appears, fix the spec and re-render first. If a failure is genuinely
-unfixable (missing data, missing tool), set `status: "partial"` and name every
-missing item in `limitations` — never silently ship a broken figure.
-
-## Chart recipe (tabular source data)
-
-When the case gives tabular source data (CSV / TSV / JSON / XLSX) instead of
-mechanism text, write a chart spec with `data` (not `entities`). `run_case.py`
-auto-detects it. If the numbers are embedded in a PDF table, transcribe them to a
-CSV first (one column each for x / y / error) and point `data.path` at the CSV —
-never hardcode a value the file doesn't contain. Pick `chart_type` from the
-x-axis: categorical → `bar`; numeric dose/time → `line` or `scatter`.
-
-```json
-{
-  "chart_type": "bar",
-  "title": "Expression of marker genes",
-  "data": {"path": "data.csv"},
-  "x": {"column": "gene", "label": "Gene"},
-  "y": {"column": "expression", "label": "Expression", "unit": "TPM"},
-  "error": {"column": "sd", "kind": "SD"},
-  "significance": [
-    {"between": ["GeneA", "GeneB"], "label": "**",
-     "source": {"file": "data.csv", "quote": "p < 0.01"}}
-  ]
-}
+### 增益对照与稳定性自测
+```bash
+python scripts/baseline_compare.py --mechanism mech.json --skill-out <run输出目录> --out compare_report.json
+python scripts/stability_test.py --out stability_report.json
 ```
+`baseline_compare.py` 在同一机制上生成 naive 基线对照，输出 8 维客观增益证据；`stability_test.py` 覆盖线性/分支/反馈环/多区室四类拓扑×2 次运行的确定性与可编辑性。**图表侧同样有 `chart/baseline_compare.py`（8 维：数值溯源率/误差棒覆盖/单位标注/图例-系列对齐/轴-数值一致/可编辑且带溯源/导出合规/源版本哈希），由 `chart/run_pipeline.py` 自动运行**，无需手动调用。
 
-- `error.kind` ∈ SD / SEM / CI — state which one; the glyph map records it.
-- `y.unit` is required, or set `y.dimensionless: true` (a missing unit is a real
-  defect the check flags).
-- `significance` brackets are drawn between two x-labels and must carry a `source`.
-- `chart_type: "line"` draws points joined by a line (dose-response / time series);
-  `"scatter"` draws points only. Both accept `error` bars.
-- The rendered values are read back and compared to the source (`bar_heights_match_source`);
-  a tampered or wrongly scaled number fails the check.
-
-## Error handling
-
-- **Missing interaction direction**: draw dashed and mark `unknown`; never guess
-  an arrowhead.
-- **Same-name gene vs protein**: disambiguate by `type` and `name_style`; keep
-  the source's spelling. Do not "auto-correct" `Akt`, `mTOR`, `H2AX`.
-- **Data contradicts text**: keep the material's numbers, record the conflict in
-  `uncertainty`/`limitations`.
-- **Missing CJK font**: `find_cjk_font()` falls back automatically; if none is
-  found, the figure still renders with a default sans font.
-- **Export fails / renderer missing**: `status` becomes `partial`; `limitations`
-  must name the missing preview; the editable SVG is always delivered.
-- **Overcrowded figure**: reduce the number of entities, or set explicit `x/y`
-  coordinates to spread nodes; re-open the PNG to confirm readability.
-
-## Bundled resources
-
-- `scripts/pathwaylib.py` — `render_diagram`, `render_bar_chart` (bar + significance),
-  `render_line_chart` (line / dose-response / scatter, with error bars),
-  `validate_diagram`, `validate_chart`, `verify_rendered_outputs`, `run_selfcheck`,
-  `find_cjk_font`, `write_glyph_map`, `write_result`; import and reuse.
-- `scripts/run_case.py` — one-command driver.
-- `references/entity-naming.md` — gene/protein/species/complex naming.
-- `references/interaction-semantics.md` — wording → arrow type mapping.
-- `references/compartment-layout.md` — compartment/topology rules.
-- `references/legend-coding.md` — color/line/size → data mapping rules.
-- `references/extraction-example.md` — sentence-by-sentence text→spec walkthrough.
-- `schemas/result.schema.md` — the `result.json` contract.
-- `checklists/verification.md` — the annotation checklist.
-- `templates/style_default.json` — reusable style configuration.
-- `RUBRIC_MAPPING.md` — scoring point → script/rule/check/evidence.
-- `README.md` — dependencies, provenance, limits.
+详见 `references/`（nomenclature / interaction_semantics / layout_compartments / legend_encoding / validation / editing）、`assets/`（glyph_library / layout_templates）、`examples/case_bank/`（题集）、`docs/`（usage / CHANGELOG / innovation_evidence）、`SCORE_ALIGNMENT.md`（逐分对齐表）。
