@@ -253,6 +253,7 @@ def build(mech: Dict[str, Any]) -> Dict[str, Any]:
             "transmembrane": bool(e.get("transmembrane", False)),
             "confidence": e.get("confidence", ""),
             "source_ref": e.get("source_ref", ""),
+            "quote": e.get("quote", ""),
             "data": e.get("data", {}),
             "data_source": e.get("data_source", {}),
             "encoded_size_scale": enc["encoded_size_scale"],
@@ -332,6 +333,7 @@ def build(mech: Dict[str, Any]) -> Dict[str, Any]:
             "phrase": r.get("phrase", ""),
             "evidence": r.get("evidence", ""),
             "source_ref": r.get("source_ref", ""),
+            "quote": r.get("quote", ""),
             "path": [[round(x, 1), round(y, 1)] for x, y in path],
             "label_at": list(label_at),
         })

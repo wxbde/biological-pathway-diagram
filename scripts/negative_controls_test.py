@@ -167,6 +167,26 @@ def main(argv=None) -> int:
     checks.append(("英文词边界：EGF 与 EGFR 并存不互吞",
                    "EGF" in labels and "EGFR" in labels, ""))
 
+    # 10) 逐字原文锚定（C20）：quote 逐字命中原文则 pass；写成原文没有的句子（捏造）则 fail
+    src_text = "EGFR 受体位于膜。RAS 位于胞质。ERK 入核。EGFR 激活 RAS。RAS 磷酸化 ERK。"
+    m = copy.deepcopy(base)
+    for e, q in zip(m["entities"], ("EGFR 受体位于膜", "RAS 位于胞质", "ERK 入核")):
+        e["quote"] = q
+    for r, q in zip(m["relations"], ("EGFR 激活 RAS", "RAS 磷酸化 ERK")):
+        r["quote"] = q
+    spec = build_diagram.build(m)
+    svg = render_svg.render(spec)
+    v_ok = validate_diagram.validate(spec, svg, {}, allow_missing_export=True, source_text=src_text)
+    checks.append(("C20 逐字命中原文→pass",
+                   _check_status(v_ok, "C20_source_verbatim") == "pass", ""))
+    m2 = copy.deepcopy(m)
+    m2["relations"][1]["quote"] = "RAS 磷酸化 JNK"  # 原文没有 JNK，属捏造
+    spec2 = build_diagram.build(m2)
+    svg2 = render_svg.render(spec2)
+    v_bad = validate_diagram.validate(spec2, svg2, {}, allow_missing_export=True, source_text=src_text)
+    checks.append(("C20 捏造引用→fail",
+                   _check_status(v_bad, "C20_source_verbatim") == "fail", ""))
+
     all_pass = all(c[1] for c in checks)
     report = {
         "schema_version": "science-diagram/negative-controls-1.0",

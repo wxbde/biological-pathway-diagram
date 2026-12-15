@@ -24,6 +24,6 @@ python ../../scripts/edit_diagram.py --spec run_demo/diagram_spec.json \
 ```
 
 ## 预期
-- run_pipeline 输出 `status=completed`、`validation overall=pass`（19/19）。
+- run_pipeline 输出 `status=completed`、`validation overall=pass`（20/20，含 C20 逐字原文锚定）。
 - figure.svg 为可编辑矢量源，每个图元带 data-* 溯源；render/figure.png 与 figure.pdf 为 300dpi 导出件。
 - edit_diagram 应用合法编辑、拒绝改科学事实的指令，生成版本快照与 diff。

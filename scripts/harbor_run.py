@@ -638,7 +638,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         result["change_records"].append("curation_log.json（规则候选→LLM定稿逐条差异）")
     for name, desc in (
         ("evidence_map.json", "图元->实体/关系->材料证据映射（含来源哈希）"),
-        ("validation.json", "图例/线宽/端点/字体/图结构自洽与命名规范真校验（19项）"),
+        ("validation.json", "图例/线宽/端点/字体/图结构自洽、命名规范与逐字原文锚定真校验（20项）"),
         ("figure.svg", "可编辑矢量源（图元带 data-* 溯源属性）"),
         ("version_log.json", "脚本/配置哈希与步骤耗时"),
     ):
@@ -664,6 +664,29 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
     if verification.get("overall") != "pass":
         result["status"] = "partial"
         result["uncertainty"].append("真校验未全部通过，交付标注为 partial")
+
+    # 复核硬闸：机制由规则抽取自材料时，必须经过 LLM 复核定稿（curation_log 存在），
+    # 否则交付 partial——规则候选不得当作定稿（题面：scientific judgement 必须由 LLM 做出）。
+    extracted_from_material = bool(material) and not mech_src
+    if extracted_from_material and not (out_dir / "curation_log.json").exists():
+        result["status"] = "partial"
+        result["uncertainty"].append(
+            "机制由规则抽取自材料但未经过 LLM 复核定稿（无 curation_log），交付标注 partial")
+
+    # 逐字锚定硬闸：源材料存在时，实体/关系须带 quote（材料逐字原句）供 C20 机器核验；
+    # 全缺 quote 时 C20 无法执行逐字比对，交付标注 partial。
+    if material:
+        mj = read_json(out_dir / "mechanism.json", {}) or {}
+        ents = mj.get("entities", []) or []
+        rels = mj.get("relations", []) or []
+        if (ents or rels):
+            quoted = sum(1 for e in ents if str(e.get("quote", "") or "").strip())
+            quoted += sum(1 for r in rels if str(r.get("quote", "") or "").strip())
+            if quoted == 0:
+                result["status"] = "partial"
+                result["uncertainty"].append(
+                    "实体/关系均缺 quote 逐字原文锚定，C20 无法逐字核验，交付标注 partial")
+
     _add_summary(result)
     write_json(out_dir / "result.json", result)
     print("[harbor_run] status=%s case_id=%s verification=%s out=%s" %

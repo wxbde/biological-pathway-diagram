@@ -1,5 +1,11 @@
 # 变更记录
 
+## 3.7.0（2026-12-15）— 逐字原文锚定（C20）+ 复核硬闸
+- **C20 逐字原文锚定**：`mechanism.json` 的每个 entity/relation 新增 `quote` 字段（材料里支撑该图元的**逐字原句**，不转写不缩写）；`extract_mechanism.py` 抽取时自动填 `quote`（实体=所在整句、关系=所在分句，均为逐字子串），`build_diagram.py` 透传到 spec，`validate_diagram.py` 新增 `--source-text` 与 C20 检查：quote 去引注/全角转半角/标点空白后必须逐字出现在源材料全文，否则 fail。
+- **复核硬闸**：`harbor_run.py` 在「机制由 --material 规则抽取却无 curation_log（未复核定稿）」或「源材料存在而实体/关系全缺 quote」两种情况下，直接把交付标 `partial`——规则候选不再能冒充定稿。
+- 负例实测：C20 逐字命中→pass、quote 写成原文没有的句子（捏造）→fail；minimal_example 12 实体/11 关系全部补 quote，端到端 20/20 通过（锚定=23 逐字命中）。PIPELINE_VERSION 3.7.0。
+- 校验项从 19 增到 **20**（新增 C20_source_verbatim）；SKILL.md/references/validation.md 同步更新。
+
 ## 3.6.0（2026-12-14）— 英文机制材料抽取修正（figure03 英文源正确性）
 - **英文描述词不入图**：`ligand/receptor/protein/gene/kinase/factor/bound/state/complex/enzyme` 等英文类型词加入 `_STOP`，机制语境里它们是修饰语（"EGF ligand" 实体是 EGF、"receptor EGFR" 实体是 EGFR），不再画成假节点。修复前英文样例 21 实体含 8 个描述词假实体，修复后 14 实体全为真实名。
 - **词边界实体定位**：`_entity_pos` 让 EGF 不再匹配 EGFR 内部的 EGF（否则 "autophosphorylation" 被误判 EGF→EGFR phosphorylation）；EGF 与 EGFR、MEK 与 MEK1 等前缀关系实体并存不互吞。

@@ -14,12 +14,15 @@
 | C7_uncertainty | 未知方向边用虚线，有 uncertainties 时图例标待确认 | 臆造方向却画实线 |
 | C8_export | PNG/PDF 存在、DPI≥300、CJK 字体可用 | 低分辨率或字体缺失未标注 |
 | C9_editable | SVG 无 <image>、用 <text>、图元数==spec | 位图冒充、文字转曲 |
+| C20_source_verbatim | 每个图元的 quote（材料逐字原句）在源材料全文逐字出现 | 实体/关系写了出处但原文没有（捏造/张冠李戴） |
 
 ## 使用
 ```bash
 python scripts/validate_diagram.py --spec diagram_spec.json --svg figure.svg \
-  --export-report export_report.json --out validation.json --verification verification.json
+  --export-report export_report.json --source-text material.md \
+  --out validation.json --verification verification.json
 # 退出码 0=pass, 2=fail
+# --source-text 给源材料全文（文件路径或内联文本），启用 C20 逐字原文锚定
 ```
 
 ## 修复原则

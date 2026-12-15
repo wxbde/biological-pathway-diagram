@@ -427,6 +427,7 @@ def extract(text: str, source_path: Optional[str] = None) -> Dict[str, Any]:
             if e.get("kind") == "gene" and not re.search(r"基因|gene|mRNA|转录本|转录", sent, re.I):
                 e["kind"] = "protein"
             e["source_ref"] = "S%02d: %s" % (sidx, sent[:180])
+            e["quote"] = sent
             lane, tm, _ = _infer_compartment(sent, e, comp)
             e["compartment"] = lane
             e["transmembrane"] = tm
@@ -449,6 +450,7 @@ def extract(text: str, source_path: Optional[str] = None) -> Dict[str, Any]:
                             "compartment": "unknown", "transmembrane": False,
                             "source_ref": "S%02d: %s" % (sidx, sent[:180]),
                             "evidence": "auto-extracted (drug)",
+                            "quote": sent,
                         })
                     relations.append({
                         "id": "e%03d" % (len(relations) + 1),
@@ -459,6 +461,7 @@ def extract(text: str, source_path: Optional[str] = None) -> Dict[str, Any]:
                         "phrase": "药物干预", "feedback": False,
                         "source_ref": "S%02d: %s" % (sidx, clause[:120]),
                         "evidence": clause[:160],
+                        "quote": clause,
                     })
                     uncertainties.append("S%02d 关系 %s->%s 为药物/外源干预，非内源调控，须复核靶点" %
                                          (sidx, drug_label, target))
@@ -484,6 +487,7 @@ def extract(text: str, source_path: Optional[str] = None) -> Dict[str, Any]:
                 "phrase": rel["phrase"], "feedback": feedback and rel["marker"] in ("arrow", "tbar"),
                 "source_ref": "S%02d: %s" % (sidx, clause[:120]),
                 "evidence": clause[:160],
+                "quote": clause,
             })
             if direction == "unknown":
                 uncertainties.append("S%02d 关系 %s->%s 缺方向证据，标 direction=unknown" % (sidx, src, tgt))
